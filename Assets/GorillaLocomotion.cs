@@ -1,12 +1,12 @@
-using UnityEngine;
+ using UnityEngine;
 
 public class GorillaLocomotion : MonoBehaviour
 {
     public Rigidbody playerRigidbody;
     public Transform leftHand;
     public Transform rightHand;
-    public float jumpMultiplier = 1.4f;
-    public float maxJumpSpeed = 8.5f;
+    public float jumpMultiplier = 2.0f;
+    public float maxJumpSpeed = 11.5f;
     public float handRadius = 0.08f;
 
     private Vector3 lastLeftLocalPos;
