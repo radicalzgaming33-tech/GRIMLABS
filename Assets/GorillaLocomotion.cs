@@ -1,19 +1,20 @@
- using UnityEngine;
+using UnityEngine;
 
 public class GorillaLocomotion : MonoBehaviour
 {
     public Rigidbody playerRigidbody;
     public Transform leftHand;
     public Transform rightHand;
-    public float jumpMultiplier = 2.0f;
-    public float maxJumpSpeed = 11.5f;
+    public float runMultiplier = 1.6f;
+    public float verticalMultiplier = 1.1f;
+    public float maxJumpSpeed = 9.0f;
     public float handRadius = 0.08f;
 
     private Vector3 lastLeftLocalPos;
     private Vector3 lastRightLocalPos;
     private SphereCollider tempHandCollider;
 
-    private Vector3[] velocityHistory = new Vector3[5];
+    private Vector3[] velocityHistory = new Vector3[3];
     private int historyIndex = 0;
 
     void Start()
@@ -50,7 +51,6 @@ public class GorillaLocomotion : MonoBehaviour
         else if (rightTouching)
             rawFrameVelocity = transform.TransformDirection(-rightDelta) / Time.fixedDeltaTime;
 
-        // Store recent hand velocity to smooth out tracking jitter and preserve jump peaks
         velocityHistory[historyIndex] = rawFrameVelocity;
         historyIndex = (historyIndex + 1) % velocityHistory.Length;
 
@@ -68,10 +68,15 @@ public class GorillaLocomotion : MonoBehaviour
                 averageVelocity.y = 0f;
             }
 
-            Vector3 targetVelocity = averageVelocity * jumpMultiplier;
+            Vector3 targetVelocity = new Vector3(
+                averageVelocity.x * runMultiplier,
+                averageVelocity.y * verticalMultiplier,
+                averageVelocity.z * runMultiplier
+            );
+
+            // --- THESE LINES WERE ACCIDENTALLY DELETED IN YOUR PASTE ---
             targetVelocity = Vector3.ClampMagnitude(targetVelocity, maxJumpSpeed);
 
-            // Keep existing upward jump momentum if your hand slows down right before leaving the floor
             if (targetVelocity.y > playerRigidbody.linearVelocity.y)
             {
                 playerRigidbody.linearVelocity = targetVelocity;
@@ -80,7 +85,7 @@ public class GorillaLocomotion : MonoBehaviour
             {
                 playerRigidbody.linearVelocity = new Vector3(targetVelocity.x, playerRigidbody.linearVelocity.y, targetVelocity.z);
             }
-        }
+        } // <--- THIS CLOSING BRACE WAS ALSO MISSING
 
         lastLeftLocalPos = leftHand.localPosition;
         lastRightLocalPos = rightHand.localPosition;
