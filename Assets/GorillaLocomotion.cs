@@ -5,22 +5,28 @@ public class GorillaLocomotion : MonoBehaviour
     public Rigidbody playerRigidbody;
     public Transform leftHand;
     public Transform rightHand;
-    public float runMultiplier = 1.6f;
-    public float verticalMultiplier = 1.1f;
-    public float maxJumpSpeed = 9.0f;
+    public float runMultiplier = 1.65f;
+    public float verticalMultiplier = 0.55f;
+    public float minJumpVelocity = 1.8f;
+    public float maxJumpSpeed = 12.0f;
     public float handRadius = 0.08f;
 
     private Vector3 lastLeftLocalPos;
     private Vector3 lastRightLocalPos;
+    private Vector3 lastLeftWorldPos;
+    private Vector3 lastRightWorldPos;
     private SphereCollider tempHandCollider;
 
-    private Vector3[] velocityHistory = new Vector3[3];
+    private Vector3[] leftVelocityHistory = new Vector3[3];
+    private Vector3[] rightVelocityHistory = new Vector3[3];
     private int historyIndex = 0;
 
     void Start()
     {
         lastLeftLocalPos = leftHand.localPosition;
         lastRightLocalPos = rightHand.localPosition;
+        lastLeftWorldPos = leftHand.position;
+        lastRightWorldPos = rightHand.position;
 
         GameObject helper = new GameObject("HandDepenetrationHelper");
         helper.layer = LayerMask.NameToLayer("Ignore Raycast");
@@ -34,75 +40,125 @@ public class GorillaLocomotion : MonoBehaviour
         Vector3 leftDelta = leftHand.localPosition - lastLeftLocalPos;
         Vector3 rightDelta = rightHand.localPosition - lastRightLocalPos;
 
+        Vector3 leftRawVel = transform.TransformDirection(-leftDelta) / Time.fixedDeltaTime;
+        Vector3 rightRawVel = transform.TransformDirection(-rightDelta) / Time.fixedDeltaTime;
+
+        leftVelocityHistory[historyIndex] = leftRawVel;
+        rightVelocityHistory[historyIndex] = rightRawVel;
+        historyIndex = (historyIndex + 1) % 3;
+
         Vector3 pushOutOffset = Vector3.zero;
-        bool leftTouching = ResolveHandCollision(leftHand.position, ref pushOutOffset);
-        bool rightTouching = ResolveHandCollision(rightHand.position, ref pushOutOffset);
+        bool leftTouching = ResolveHandCollision(lastLeftWorldPos, leftHand.position, ref pushOutOffset);
+        bool rightTouching = ResolveHandCollision(lastRightWorldPos, rightHand.position, ref pushOutOffset);
 
         if (pushOutOffset != Vector3.zero)
         {
             playerRigidbody.position += pushOutOffset;
+            if (pushOutOffset.y > 0f && playerRigidbody.linearVelocity.y < 0f)
+            {
+                Vector3 v = playerRigidbody.linearVelocity;
+                v.y = 0f;
+                playerRigidbody.linearVelocity = v;
+            }
         }
-
-        Vector3 rawFrameVelocity = Vector3.zero;
-        if (leftTouching && rightTouching)
-            rawFrameVelocity = transform.TransformDirection(-(leftDelta + rightDelta) * 0.5f) / Time.fixedDeltaTime;
-        else if (leftTouching)
-            rawFrameVelocity = transform.TransformDirection(-leftDelta) / Time.fixedDeltaTime;
-        else if (rightTouching)
-            rawFrameVelocity = transform.TransformDirection(-rightDelta) / Time.fixedDeltaTime;
-
-        velocityHistory[historyIndex] = rawFrameVelocity;
-        historyIndex = (historyIndex + 1) % velocityHistory.Length;
 
         if (leftTouching || rightTouching)
         {
-            Vector3 averageVelocity = Vector3.zero;
-            for (int i = 0; i < velocityHistory.Length; i++)
+            Vector3 leftAvg = GetAverageVelocity(leftVelocityHistory);
+            Vector3 rightAvg = GetAverageVelocity(rightVelocityHistory);
+
+            Vector3 chosenVelocity = Vector3.zero;
+
+            if (leftTouching && rightTouching)
             {
-                averageVelocity += velocityHistory[i];
+                chosenVelocity = (leftAvg.sqrMagnitude > rightAvg.sqrMagnitude) ? leftAvg : rightAvg;
             }
-            averageVelocity /= velocityHistory.Length;
-
-            if (pushOutOffset.y > 0f && averageVelocity.y < 0f)
+            else if (leftTouching)
             {
-                averageVelocity.y = 0f;
-            }
-
-            Vector3 targetVelocity = new Vector3(
-                averageVelocity.x * runMultiplier,
-                averageVelocity.y * verticalMultiplier,
-                averageVelocity.z * runMultiplier
-            );
-
-            // --- THESE LINES WERE ACCIDENTALLY DELETED IN YOUR PASTE ---
-            targetVelocity = Vector3.ClampMagnitude(targetVelocity, maxJumpSpeed);
-
-            if (targetVelocity.y > playerRigidbody.linearVelocity.y)
-            {
-                playerRigidbody.linearVelocity = targetVelocity;
+                chosenVelocity = leftAvg;
             }
             else
             {
-                playerRigidbody.linearVelocity = new Vector3(targetVelocity.x, playerRigidbody.linearVelocity.y, targetVelocity.z);
+                chosenVelocity = rightAvg;
             }
-        } // <--- THIS CLOSING BRACE WAS ALSO MISSING
+
+            if (pushOutOffset.y > 0f && chosenVelocity.y < 0f)
+            {
+                chosenVelocity.y = 0f;
+            }
+
+            float scaledY = chosenVelocity.y * verticalMultiplier;
+            if (scaledY < minJumpVelocity)
+            {
+                scaledY = 0f;
+            }
+
+            Vector3 targetVelocity = new Vector3(
+                chosenVelocity.x * runMultiplier,
+                scaledY,
+                chosenVelocity.z * runMultiplier
+            );
+
+            targetVelocity = Vector3.ClampMagnitude(targetVelocity, maxJumpSpeed);
+
+            Vector3 currentVel = playerRigidbody.linearVelocity;
+            Vector3 currentHoriz = new Vector3(currentVel.x, 0f, currentVel.z);
+            Vector3 targetHoriz = new Vector3(targetVelocity.x, 0f, targetVelocity.z);
+
+            if (targetHoriz.sqrMagnitude > currentHoriz.sqrMagnitude)
+            {
+                currentVel.x = targetVelocity.x;
+                currentVel.z = targetVelocity.z;
+            }
+            else
+            {
+                currentVel.x = Mathf.Lerp(currentVel.x, targetVelocity.x, 0.35f);
+                currentVel.z = Mathf.Lerp(currentVel.z, targetVelocity.z, 0.35f);
+            }
+
+            if (targetVelocity.y > currentVel.y)
+            {
+                currentVel.y = targetVelocity.y;
+            }
+
+            playerRigidbody.linearVelocity = currentVel;
+        }
 
         lastLeftLocalPos = leftHand.localPosition;
         lastRightLocalPos = rightHand.localPosition;
+        lastLeftWorldPos = leftHand.position;
+        lastRightWorldPos = rightHand.position;
     }
 
-    bool ResolveHandCollision(Vector3 handPos, ref Vector3 totalPushOut)
+    Vector3 GetAverageVelocity(Vector3[] history)
+    {
+        Vector3 sum = Vector3.zero;
+        for (int i = 0; i < history.Length; i++)
+        {
+            sum += history[i];
+        }
+        return sum / history.Length;
+    }
+
+    bool ResolveHandCollision(Vector3 startPos, Vector3 endPos, ref Vector3 totalPushOut)
     {
         LayerMask worldMask = ~LayerMask.GetMask("Ignore Raycast");
-        Collider[] hits = Physics.OverlapSphere(handPos, handRadius, worldMask, QueryTriggerInteraction.Ignore);
-
         bool touched = false;
-        tempHandCollider.transform.position = handPos;
+
+        Vector3 sweepDir = endPos - startPos;
+        float sweepDist = sweepDir.magnitude;
+        if (sweepDist > 0.001f && Physics.SphereCast(startPos, handRadius, sweepDir.normalized, out RaycastHit sweepHit, sweepDist, worldMask, QueryTriggerInteraction.Ignore))
+        {
+            touched = true;
+        }
+
+        Collider[] hits = Physics.OverlapSphere(endPos, handRadius, worldMask, QueryTriggerInteraction.Ignore);
+        tempHandCollider.transform.position = endPos;
 
         foreach (Collider hit in hits)
         {
             if (Physics.ComputePenetration(
-                tempHandCollider, handPos, Quaternion.identity,
+                tempHandCollider, endPos, Quaternion.identity,
                 hit, hit.transform.position, hit.transform.rotation,
                 out Vector3 direction, out float distance))
             {

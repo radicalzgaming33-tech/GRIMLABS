@@ -19680,6 +19680,7 @@ MonoBehaviour:
   rightHand: {fileID: 1533633626}
   runMultiplier: 1.6
   verticalMultiplier: 1.1
+  minJumpVelocity: 1.8
   maxJumpSpeed: 8.5
   handRadius: 0.03
 --- !u!1 &2018379304
