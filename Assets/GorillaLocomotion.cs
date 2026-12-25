@@ -11,6 +11,11 @@ public class GorillaLocomotion : MonoBehaviour
     public float maxJumpSpeed = 12.0f;
     public float handRadius = 0.08f;
 
+    [Header("Wall Grip Settings")]
+    [Range(0.1f, 1f)] public float baseWallGrip = 0.65f;
+    [Range(0f, 0.5f)] public float highSpeedGripBoost = 0.25f;
+    [Range(0f, 1f)] public float wallGravityMultiplier = 0.25f;
+
     private Vector3 lastLeftLocalPos;
     private Vector3 lastRightLocalPos;
     private Vector3 lastLeftWorldPos;
@@ -105,6 +110,9 @@ public class GorillaLocomotion : MonoBehaviour
             Vector3 currentHoriz = new Vector3(currentVel.x, 0f, currentVel.z);
             Vector3 targetHoriz = new Vector3(targetVelocity.x, 0f, targetVelocity.z);
 
+            float speedFactor = Mathf.Clamp01(currentVel.magnitude / maxJumpSpeed);
+            float dynamicGrip = Mathf.Clamp01(baseWallGrip + (speedFactor * highSpeedGripBoost));
+
             if (targetHoriz.sqrMagnitude > currentHoriz.sqrMagnitude)
             {
                 currentVel.x = targetVelocity.x;
@@ -112,13 +120,17 @@ public class GorillaLocomotion : MonoBehaviour
             }
             else
             {
-                currentVel.x = Mathf.Lerp(currentVel.x, targetVelocity.x, 0.35f);
-                currentVel.z = Mathf.Lerp(currentVel.z, targetVelocity.z, 0.35f);
+                currentVel.x = Mathf.Lerp(currentVel.x, targetVelocity.x, dynamicGrip);
+                currentVel.z = Mathf.Lerp(currentVel.z, targetVelocity.z, dynamicGrip);
             }
 
             if (targetVelocity.y > currentVel.y)
             {
                 currentVel.y = targetVelocity.y;
+            }
+            else if (currentVel.y < 0f)
+            {
+                currentVel.y = Mathf.Lerp(currentVel.y, 0f, dynamicGrip * (1f - wallGravityMultiplier));
             }
 
             playerRigidbody.linearVelocity = currentVel;
@@ -144,21 +156,24 @@ public class GorillaLocomotion : MonoBehaviour
     {
         LayerMask worldMask = ~LayerMask.GetMask("Ignore Raycast");
         bool touched = false;
+        Vector3 resolvedEndPos = endPos;
 
         Vector3 sweepDir = endPos - startPos;
         float sweepDist = sweepDir.magnitude;
         if (sweepDist > 0.001f && Physics.SphereCast(startPos, handRadius, sweepDir.normalized, out RaycastHit sweepHit, sweepDist, worldMask, QueryTriggerInteraction.Ignore))
         {
             touched = true;
+            resolvedEndPos = startPos + sweepDir.normalized * sweepHit.distance;
+            totalPushOut += (resolvedEndPos - endPos);
         }
 
-        Collider[] hits = Physics.OverlapSphere(endPos, handRadius, worldMask, QueryTriggerInteraction.Ignore);
-        tempHandCollider.transform.position = endPos;
+        Collider[] hits = Physics.OverlapSphere(resolvedEndPos, handRadius, worldMask, QueryTriggerInteraction.Ignore);
+        tempHandCollider.transform.position = resolvedEndPos;
 
         foreach (Collider hit in hits)
         {
             if (Physics.ComputePenetration(
-                tempHandCollider, endPos, Quaternion.identity,
+                tempHandCollider, resolvedEndPos, Quaternion.identity,
                 hit, hit.transform.position, hit.transform.rotation,
                 out Vector3 direction, out float distance))
             {
